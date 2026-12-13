@@ -34,6 +34,8 @@ def _run(resources) -> int:
     parser.add_argument("request", help="Example: Where is ORD-1001?")
     scenarios = parser.add_mutually_exclusive_group()
     scenarios.add_argument("--domain", choices=("shipping", "documents"), default="shipping")
+    scenarios.add_argument("--config", type=Path, help="Load a trusted versioned profile recipe.")
+    parser.add_argument("--lock", type=Path, help="Verify a recipe against an arcloom-config lock.")
     scenarios.add_argument("--profile", help="Load a named profile from an installed Python package.")
     parser.add_argument("--plugin", action="append", default=[], metavar="NAME",
                         help="Enable an installed arcloom.plugins entry point; repeat to compose plugins.")
@@ -73,7 +75,23 @@ def _run(resources) -> int:
     if args.request_id is not None and not args.session:
         parser.error("--request-id requires --session")
 
-    if args.profile:
+    if args.lock and not args.config:
+        parser.error("--lock requires --config")
+    if args.config:
+        if (args.model or args.loop or args.strategy or args.plugin or args.skills_dir or args.check
+                or args.retry or args.timeout_once or args.premature_reply or args.state_dir
+                or args.context_limit is not None or args.context_config is not None):
+            parser.error("Put all component selections in --config")
+        try:
+            from arcloom_config import assemble, read
+
+            lock = read(args.lock) if args.lock else None
+            app = resources.enter_context(assemble(read(args.config), expected=lock))
+            profile = app.profile
+            instructions = ""
+        except (ImportError, OSError, ValueError, TypeError) as error:
+            parser.error(str(error))
+    elif args.profile:
         if args.premature_reply or args.timeout_once or args.check:
             parser.error("--premature-reply, --timeout-once and --check apply to the built-in domains")
         try:
@@ -187,9 +205,11 @@ def _run(resources) -> int:
         except (ValueError, ImportError) as error:
             parser.error(str(error))
         try:
-            result = harness.run(Task(f"{args.profile or args.domain}-cli", args.request, instructions))
+            result = harness.run(Task(f"{args.profile or (args.config.stem if args.config else args.domain)}-cli", args.request, instructions))
         except PermissionError as error:
             parser.error(str(error))
+    if not args.session:
+        turn_info.update(tree_steps=result.tree_steps, tree_tool_calls=result.tree_tool_calls)
     print(json.dumps({
         **turn_info,
         "profile": profile.name,

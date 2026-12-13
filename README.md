@@ -38,3 +38,7 @@ python -m arcloom_cli "Can I return unopened items?" --domain documents --check 
 离线示例都应返回 `completed`，工具调用一次。打开返回的 `trace`，在 `context_built.details.budget.components` 中查找 `cache=prefix@1` 和 `allocator=dynamic@1`。对照 [示例 JSON](examples/context.json) 和 [插件契约](https://github.com/ArcLoomHQ/arcloom-context/blob/main/docs/contracts.md) 修改选择器。
 
 `--context-config` 与 `--context-limit` 及其配套选项互斥。配置文件能选择已安装的 Python 代码和本地数据源，只能使用可信文件。内置 artifacts 卸载器会同时注册分页工具。会话参数应与授权的插件身份一致。CLI 在正常结束和报错时都会关闭本次按名称加载的上下文组件。
+
+## 锁定整套组件
+
+安装相邻的 `../arcloom-config` 和 `../arcloom-context`。用 `python -m arcloom_config ../arcloom-config/examples/shipping.json --save-lock shipping.lock.json` 创建锁，再运行 `python -m arcloom_cli "Where is ORD-1001?" --config ../arcloom-config/examples/shipping.json --lock shipping.lock.json`。锁不匹配时在运行前停止。`--config` 独占组件选择，仍可配合 trace-dir、会话和请求 ID。未启用会话时，steps 与 tool_calls 为当前运行，tree_steps 与 tree_tool_calls 为累计父子用量。会话的累计数据查 run_finished。
