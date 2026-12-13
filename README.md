@@ -6,6 +6,15 @@
 
 ## 安装和验证
 
+安装 `arcloom-sessions` 及依赖后，使用同一组 `--session`、`--user-id` 和 `--tenant-id` 续聊。默认会话库位于 `results/sessions.sqlite`。`--request-id` 用于重试同一轮，新的问题使用新的 ID。身份参数适用于本地演示，部署时应由应用认证层提供。
+
+```shell
+python -m arcloom_cli "Where is ORD-1001?" --session parcels --user-id alice --request-id q1
+python -m arcloom_cli "What about that order?" --session parcels --user-id alice --request-id q2
+```
+
+第二轮从历史中取回编号，重新调用一次工具。去掉 `--session`、`--user-id` 和 `--request-id` 即可执行一次独立任务。
+
 Python 3.9+。在当前仓库根目录运行。下列命令假设依赖仓库已按原名检出到同级目录。
 
 ```shell

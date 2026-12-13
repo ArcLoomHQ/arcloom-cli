@@ -43,7 +43,16 @@ def main() -> int:
     parser.add_argument("--model", help="Model ID for a Chat Completions endpoint. Defaults to the offline mock.")
     parser.add_argument("--api-base", default=os.getenv("ARCLOOM_API_BASE"), help="Base API URL, including /v1 if needed.")
     parser.add_argument("--trace-dir", type=Path, default=Path("results/traces"))
+    parser.add_argument("--session", help="Open a persistent conversation (sessions extra).")
+    parser.add_argument("--user-id", help="Owner of the local session.")
+    parser.add_argument("--tenant-id", default="local", help="Tenant of the local session.")
+    parser.add_argument("--session-db", type=Path, default=Path("results/sessions.sqlite"))
+    parser.add_argument("--request-id", help="Stable ID of a session turn, reused on retries.")
     args = parser.parse_args()
+    if args.session is not None and (not args.session.strip() or not args.user_id):
+        parser.error("--session requires a name and --user-id")
+    if args.request_id is not None and not args.session:
+        parser.error("--request-id requires --session")
 
     if args.profile:
         if args.premature_reply or args.timeout_once or args.check:
@@ -102,12 +111,31 @@ def main() -> int:
         profile = replace(profile, plugins=profile.plugins + (local_skills(args.skills_dir),))
 
     trace = JsonlTrace(args.trace_dir)
-    try:
-        harness = profile.build(trace)
-    except (ValueError, ImportError) as error:
-        parser.error(str(error))
-    result = harness.run(Task(f"{args.profile or args.domain}-cli", args.request, instructions))
+    turn_info = {}
+    if args.session:
+        try:
+            from arcloom_sessions import Busy, SessionStore
+        except ImportError as error:
+            parser.error(f"Install the sessions extra: {error}")
+        try:
+            sessions = SessionStore(args.session_db, tenant_id=args.tenant_id, user_id=args.user_id)
+            chat = sessions.open(args.session)
+            agent = chat.bind(profile, instructions=instructions, observer=trace)
+            result = agent.send(args.request, request_id=args.request_id)
+        except (Busy, ValueError, ImportError) as error:
+            parser.error(str(error))
+        turn_info = {
+            "session": args.session, "turn": result.number,
+            "task_id": result.task_id, "request_id": result.request_id,
+        }
+    else:
+        try:
+            harness = profile.build(trace)
+        except (ValueError, ImportError) as error:
+            parser.error(str(error))
+        result = harness.run(Task(f"{args.profile or args.domain}-cli", args.request, instructions))
     print(json.dumps({
+        **turn_info,
         "profile": profile.name,
         "status": result.status,
         "answer": result.answer,
