@@ -10,8 +10,19 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+from arcloom.contracts import Reply
 from arcloom_cli.__main__ import main
 from arcloom.discovery import load_entry_point
+
+
+class DirectResponse:
+    name = "direct-response"
+
+    def step(self, session, stage):
+        return Reply("ok")
+
+
+direct = DirectResponse()
 
 
 class ProfileDiscoveryTests(unittest.TestCase):
@@ -48,3 +59,22 @@ class ProfileDiscoveryTests(unittest.TestCase):
             with patch.object(sys, "path", [directory, *sys.path]):
                 with self.assertRaisesRegex(ValueError, "Multiple installed entry points"):
                     load_entry_point("arcloom.profiles", "same")
+
+    def test_named_strategy_overrides_the_domain_loop(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            info = root / "driver-1.dist-info"
+            info.mkdir()
+            (info / "METADATA").write_text("Name: driver\nVersion: 1\n", encoding="utf-8")
+            (info / "entry_points.txt").write_text(
+                f"[arcloom.strategies]\ndirect = {__name__}:direct\n", encoding="utf-8",
+            )
+            output = io.StringIO()
+            argv = ["arcloom", "test", "--domain", "documents", "--strategy", "direct",
+                    "--trace-dir", directory]
+            with patch.object(sys, "path", [directory, *sys.path]), patch.object(sys, "argv", argv):
+                with redirect_stdout(output):
+                    self.assertEqual(main(), 0)
+            result = json.loads(output.getvalue())
+            self.assertEqual(result["answer"], "ok")
+            self.assertEqual((result["strategy_steps"], result["steps"], result["tool_calls"]), (1, 0, 0))

@@ -32,7 +32,9 @@ def main() -> int:
     parser.add_argument("--plugin", action="append", default=[], metavar="NAME",
                         help="Enable an installed arcloom.plugins entry point; repeat to compose plugins.")
     parser.add_argument("--skills-dir", type=Path, help="Discover local <name>/SKILL.md files (skills extra).")
-    parser.add_argument("--loop", choices=("multi-step", "single-tool"), help="Override the profile's loop.")
+    driver = parser.add_mutually_exclusive_group()
+    driver.add_argument("--loop", choices=("multi-step", "single-tool"), help="Override the profile's loop.")
+    driver.add_argument("--strategy", help="Select an installed arcloom.strategies entry point.")
     parser.add_argument("--state-dir", type=Path, help="Write task state snapshots to this directory.")
     parser.add_argument("--retry", action="store_true", help="Install the transient-error retry policy.")
     parser.add_argument("--check", action="store_true", help="Install the domain's finish check.")
@@ -81,7 +83,9 @@ def main() -> int:
         profile = replace(profile, state_store=JsonStateStore(args.state_dir))
     if args.loop:
         loops = {"multi-step": ToolLoop, "single-tool": SingleToolLoop}
-        profile = replace(profile, loop=loops[args.loop]())
+        profile = replace(profile, loop=loops[args.loop](), strategy=None)
+    if args.strategy:
+        profile = replace(profile, loop=None, strategy=args.strategy)
     if args.retry:
         profile = replace(profile, retry_policy=RETRY_TRANSIENT)
     if args.check:
@@ -108,6 +112,7 @@ def main() -> int:
         "status": result.status,
         "answer": result.answer,
         "steps": result.steps,
+        "strategy_steps": result.strategy_steps,
         "tool_calls": result.tool_calls,
         "run_id": result.run_id,
         "trace": str(trace.path_for(result.run_id)),
