@@ -6,6 +6,8 @@
 
 ## 安装和验证
 
+装好 `arcloom-context` 后可以在命令末尾追加 `--context-limit 4096 --reserve-output 512`。默认按完整请求的 UTF-8 字节数估算输入费用，`--token-encoding cl100k_base` 需要额外安装 tiktoken 和对应词表。`--context-artifacts results/context.sqlite --user-id alice` 启用大结果卸载和分页读取，需要 `arcloom-artifacts`。查看 Trace 的 `context_built.details.budget` 或 `context_rejected` 核对预算。
+
 安装 `arcloom-sessions` 及依赖后，使用同一组 `--session`、`--user-id` 和 `--tenant-id` 续聊。默认会话库位于 `results/sessions.sqlite`。`--request-id` 用于重试同一轮，新的问题使用新的 ID。身份参数适用于本地演示，部署时应由应用认证层提供。
 
 ```shell

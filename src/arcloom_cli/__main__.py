@@ -48,7 +48,17 @@ def main() -> int:
     parser.add_argument("--tenant-id", default="local", help="Tenant of the local session.")
     parser.add_argument("--session-db", type=Path, default=Path("results/sessions.sqlite"))
     parser.add_argument("--request-id", help="Stable ID of a session turn, reused on retries.")
+    parser.add_argument("--context-limit", type=int, help="Total request budget including output headroom.")
+    parser.add_argument("--reserve-output", type=int, help="Reserved output tokens, default 256.")
+    parser.add_argument("--token-encoding", help="Optional tiktoken encoding. Defaults to UTF-8 byte accounting.")
+    parser.add_argument("--context-artifacts", type=Path, help="Offload oversized tool results to this SQLite file.")
     args = parser.parse_args()
+    if args.context_limit is None and any(
+        item is not None for item in (args.reserve_output, args.token_encoding, args.context_artifacts)
+    ):
+        parser.error("Context options require --context-limit")
+    if args.context_artifacts and not args.user_id:
+        parser.error("--context-artifacts requires --user-id")
     if args.session is not None and (not args.session.strip() or not args.user_id):
         parser.error("--session requires a name and --user-id")
     if args.request_id is not None and not args.session:
@@ -109,6 +119,28 @@ def main() -> int:
                 raise
             parser.error('Install arcloom-skills to use --skills-dir.')
         profile = replace(profile, plugins=profile.plugins + (local_skills(args.skills_dir),))
+
+    if args.context_limit is not None:
+        try:
+            from arcloom_context import CachedCounter, ContextPipeline, Deduplicate, RankByQuery, TiktokenCounter
+
+            counter = CachedCounter(TiktokenCounter(args.token_encoding)) if args.token_encoding else None
+            offloader = None
+            if args.context_artifacts:
+                from arcloom_artifacts import ArtifactStore
+                from arcloom_context.offload import ArtifactOffloader
+
+                store = ArtifactStore(args.context_artifacts, tenant_id=args.tenant_id, actor=args.user_id)
+                offloader = ArtifactOffloader(store)
+                profile = replace(profile, plugins=profile.plugins + (offloader.reader(),))
+            policy = ContextPipeline(
+                Deduplicate(), RankByQuery(), limit=args.context_limit,
+                reserve_output=256 if args.reserve_output is None else args.reserve_output,
+                counter=counter, offloader=offloader,
+            )
+            profile = replace(profile, context_policy=policy)
+        except (ValueError, ImportError) as error:
+            parser.error(str(error))
 
     trace = JsonlTrace(args.trace_dir)
     turn_info = {}
