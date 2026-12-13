@@ -1,0 +1,119 @@
+"""Run an installed ArcLoom profile from a terminal."""
+
+import argparse
+import json
+import os
+from dataclasses import replace
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from arcloom_documents import DOCUMENT_INSTRUCTIONS, DOCUMENT_PROFILE, REQUIRE_CITATION
+from arcloom_shipping import (
+    REQUIRE_TRACKING, SHIPPING_INSTRUCTIONS, SHIPPING_PROFILE, ShippingModel, shipping_tool,
+)
+
+from arcloom_chat_completions import ChatModel
+from arcloom.contracts import Task
+from arcloom.discovery import load_entry_point
+from arcloom.loops import ToolLoop
+from arcloom_single_tool import SingleToolLoop
+from arcloom.profiles import Profile
+from arcloom_retry import RETRY_TRANSIENT
+from arcloom_json_state import JsonStateStore
+from arcloom_jsonl import JsonlTrace
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Run an ArcLoom profile.")
+    parser.add_argument("request", help="Example: Where is ORD-1001?")
+    scenarios = parser.add_mutually_exclusive_group()
+    scenarios.add_argument("--domain", choices=("shipping", "documents"), default="shipping")
+    scenarios.add_argument("--profile", help="Load a named profile from an installed Python package.")
+    parser.add_argument("--plugin", action="append", default=[], metavar="NAME",
+                        help="Enable an installed arcloom.plugins entry point; repeat to compose plugins.")
+    parser.add_argument("--skills-dir", type=Path, help="Discover local <name>/SKILL.md files (skills extra).")
+    parser.add_argument("--loop", choices=("multi-step", "single-tool"), help="Override the profile's loop.")
+    parser.add_argument("--state-dir", type=Path, help="Write task state snapshots to this directory.")
+    parser.add_argument("--retry", action="store_true", help="Install the transient-error retry policy.")
+    parser.add_argument("--check", action="store_true", help="Install the domain's finish check.")
+    parser.add_argument("--timeout-once", action="store_true", help="Use a tool that fails on attempt one.")
+    parser.add_argument("--premature-reply", action="store_true", help="Use a mock model that guesses before looking.")
+    parser.add_argument("--model", help="Model ID for a Chat Completions endpoint. Defaults to the offline mock.")
+    parser.add_argument("--api-base", default=os.getenv("ARCLOOM_API_BASE"), help="Base API URL, including /v1 if needed.")
+    parser.add_argument("--trace-dir", type=Path, default=Path("results/traces"))
+    args = parser.parse_args()
+
+    if args.profile:
+        if args.premature_reply or args.timeout_once or args.check:
+            parser.error("--premature-reply, --timeout-once and --check apply to the built-in domains")
+        try:
+            exported = load_entry_point("arcloom.profiles", args.profile)
+            profile = exported() if callable(exported) else exported
+        except (ValueError, ImportError) as error:
+            parser.error(str(error))
+        if not isinstance(profile, Profile):
+            parser.error(f"External profile {args.profile!r} must export a Profile or a factory returning one")
+        instructions = ""
+    elif args.domain == "documents":
+        if args.premature_reply or args.timeout_once:
+            parser.error("--premature-reply and --timeout-once belong to the shipping profile")
+        profile, instructions, check = DOCUMENT_PROFILE, DOCUMENT_INSTRUCTIONS, REQUIRE_CITATION
+    else:
+        profile, instructions, check = SHIPPING_PROFILE, SHIPPING_INSTRUCTIONS, REQUIRE_TRACKING
+        if args.premature_reply:
+            profile = replace(profile, model=ShippingModel(premature_reply=True))
+        if args.timeout_once:
+            profile = replace(profile, tools=(shipping_tool(timeout_on_first_attempt=True),))
+
+    if args.model:
+        try:
+            url = urlsplit(args.api_base or "")
+            has_user_info = url.username is not None or url.password is not None
+        except ValueError:
+            parser.error("--model requires a valid --api-base or ARCLOOM_API_BASE")
+        if url.scheme not in ("http", "https") or not url.hostname or has_user_info or url.query or url.fragment:
+            parser.error("--model requires a valid --api-base or ARCLOOM_API_BASE")
+        if args.premature_reply:
+            parser.error("--premature-reply applies to the mock model")
+        model = ChatModel(args.api_base, args.model, os.getenv("ARCLOOM_API_KEY", ""))
+        profile = replace(profile, model=model)
+    if args.state_dir is not None:
+        profile = replace(profile, state_store=JsonStateStore(args.state_dir))
+    if args.loop:
+        loops = {"multi-step": ToolLoop, "single-tool": SingleToolLoop}
+        profile = replace(profile, loop=loops[args.loop]())
+    if args.retry:
+        profile = replace(profile, retry_policy=RETRY_TRANSIENT)
+    if args.check:
+        profile = replace(profile, finish_checks=(check,))
+    if args.plugin:
+        profile = replace(profile, plugins=profile.plugins + tuple(args.plugin))
+    if args.skills_dir:
+        try:
+            from arcloom_skills import local_skills
+        except ModuleNotFoundError as error:
+            if error.name not in ("arcloom_skills", "yaml"):
+                raise
+            parser.error('Install arcloom-skills to use --skills-dir.')
+        profile = replace(profile, plugins=profile.plugins + (local_skills(args.skills_dir),))
+
+    trace = JsonlTrace(args.trace_dir)
+    try:
+        harness = profile.build(trace)
+    except (ValueError, ImportError) as error:
+        parser.error(str(error))
+    result = harness.run(Task(f"{args.profile or args.domain}-cli", args.request, instructions))
+    print(json.dumps({
+        "profile": profile.name,
+        "status": result.status,
+        "answer": result.answer,
+        "steps": result.steps,
+        "tool_calls": result.tool_calls,
+        "run_id": result.run_id,
+        "trace": str(trace.path_for(result.run_id)),
+    }, indent=2))
+    return 0 if result.status in ("completed", "needs_input") else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

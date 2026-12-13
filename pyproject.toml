@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "arcloom-cli"
+version = "0.1.0"
+description = "Command line for composing ArcLoom profiles, tools and plugins."
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "arcloom>=0.1,<0.2",
+    "arcloom-shipping>=0.1,<0.2",
+    "arcloom-documents>=0.1,<0.2",
+    "arcloom-single-tool>=0.1,<0.2",
+    "arcloom-chat-completions>=0.1,<0.2",
+    "arcloom-retry>=0.1,<0.2",
+    "arcloom-json-state>=0.1,<0.2",
+    "arcloom-jsonl>=0.1,<0.2",
+]
+
+[project.optional-dependencies]
+test = ["arcloom-policy-context>=0.1,<0.2", "arcloom-policy-aliases>=0.1,<0.2"]
+
+[project.scripts]
+arcloom = "arcloom_cli.__main__:main"
+
+[project.entry-points."arcloom.profiles"]
+policy-demo = "arcloom_cli.policy:make_profile"
+
+[tool.setuptools.packages.find]
+where = ["src"]
