@@ -1,0 +1,11 @@
+{
+  "limit": 4096,
+  "reserve_output": 512,
+  "filters": ["deduplicate"],
+  "ranker": "query",
+  "allocator": "dynamic",
+  "assembler": "messages",
+  "cache": {"name": "prefix", "options": {"block_chars": 128}},
+  "inspector": "usage",
+  "version": "shipping-1"
+}

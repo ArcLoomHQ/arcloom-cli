@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+from contextlib import ExitStack
 from dataclasses import replace
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -24,6 +25,11 @@ from arcloom_jsonl import JsonlTrace
 
 
 def main() -> int:
+    with ExitStack() as resources:
+        return _run(resources)
+
+
+def _run(resources) -> int:
     parser = argparse.ArgumentParser(description="Run an ArcLoom profile.")
     parser.add_argument("request", help="Example: Where is ORD-1001?")
     scenarios = parser.add_mutually_exclusive_group()
@@ -48,11 +54,14 @@ def main() -> int:
     parser.add_argument("--tenant-id", default="local", help="Tenant of the local session.")
     parser.add_argument("--session-db", type=Path, default=Path("results/sessions.sqlite"))
     parser.add_argument("--request-id", help="Stable ID of a session turn, reused on retries.")
+    parser.add_argument("--context-config", type=Path, help="Trusted JSON context pipeline configuration.")
     parser.add_argument("--context-limit", type=int, help="Total request budget including output headroom.")
     parser.add_argument("--reserve-output", type=int, help="Reserved output tokens, default 256.")
     parser.add_argument("--token-encoding", help="Optional tiktoken encoding. Defaults to UTF-8 byte accounting.")
     parser.add_argument("--context-artifacts", type=Path, help="Offload oversized tool results to this SQLite file.")
     args = parser.parse_args()
+    if args.context_config is not None and args.context_limit is not None:
+        parser.error("Choose either --context-config or --context-limit")
     if args.context_limit is None and any(
         item is not None for item in (args.reserve_output, args.token_encoding, args.context_artifacts)
     ):
@@ -120,7 +129,19 @@ def main() -> int:
             parser.error('Install arcloom-skills to use --skills-dir.')
         profile = replace(profile, plugins=profile.plugins + (local_skills(args.skills_dir),))
 
-    if args.context_limit is not None:
+    if args.context_config is not None:
+        try:
+            from arcloom_context import ContextPipeline
+
+            config = json.loads(args.context_config.read_text(encoding="utf-8-sig"))
+            policy = resources.enter_context(ContextPipeline.from_config(config))
+            profile = replace(profile, context_policy=policy)
+            reader = getattr(policy.offloader, "reader", None)
+            if reader is not None:
+                profile = replace(profile, plugins=profile.plugins + (reader(),))
+        except (OSError, ValueError, TypeError, ImportError) as error:
+            parser.error(str(error))
+    elif args.context_limit is not None:
         try:
             from arcloom_context import CachedCounter, ContextPipeline, Deduplicate, RankByQuery, TiktokenCounter
 
@@ -138,7 +159,7 @@ def main() -> int:
                 reserve_output=256 if args.reserve_output is None else args.reserve_output,
                 counter=counter, offloader=offloader,
             )
-            profile = replace(profile, context_policy=policy)
+            profile = replace(profile, context_policy=resources.enter_context(policy))
         except (ValueError, ImportError) as error:
             parser.error(str(error))
 
@@ -154,7 +175,7 @@ def main() -> int:
             chat = sessions.open(args.session)
             agent = chat.bind(profile, instructions=instructions, observer=trace)
             result = agent.send(args.request, request_id=args.request_id)
-        except (Busy, ValueError, ImportError) as error:
+        except (Busy, PermissionError, ValueError, ImportError) as error:
             parser.error(str(error))
         turn_info = {
             "session": args.session, "turn": result.number,
@@ -165,7 +186,10 @@ def main() -> int:
             harness = profile.build(trace)
         except (ValueError, ImportError) as error:
             parser.error(str(error))
-        result = harness.run(Task(f"{args.profile or args.domain}-cli", args.request, instructions))
+        try:
+            result = harness.run(Task(f"{args.profile or args.domain}-cli", args.request, instructions))
+        except PermissionError as error:
+            parser.error(str(error))
     print(json.dumps({
         **turn_info,
         "profile": profile.name,

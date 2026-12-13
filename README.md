@@ -25,3 +25,16 @@ python -m unittest discover -s tests -v
 ```
 
 [ArcLoom 核心](https://github.com/ArcLoomHQ/arcloom)
+
+## 用独立插件装配上下文
+
+安装相邻的 `../arcloom-context` 0.1.1 或更高的 0.1 系列版本，执行以下两条命令。
+
+```shell
+python -m arcloom_cli "Where is ORD-1001?" --context-config examples/context.json
+python -m arcloom_cli "Can I return unopened items?" --domain documents --check --context-config examples/context.json
+```
+
+离线示例都应返回 `completed`，工具调用一次。打开返回的 `trace`，在 `context_built.details.budget.components` 中查找 `cache=prefix@1` 和 `allocator=dynamic@1`。对照 [示例 JSON](examples/context.json) 和 [插件契约](https://github.com/ArcLoomHQ/arcloom-context/blob/main/docs/contracts.md) 修改选择器。
+
+`--context-config` 与 `--context-limit` 及其配套选项互斥。配置文件能选择已安装的 Python 代码和本地数据源，只能使用可信文件。内置 artifacts 卸载器会同时注册分页工具。会话参数应与授权的插件身份一致。CLI 在正常结束和报错时都会关闭本次按名称加载的上下文组件。
