@@ -14,6 +14,7 @@ from arcloom_shipping import (
 )
 
 from arcloom_chat_completions import ChatModel
+from arcloom import RunControl, ToolAccess
 from arcloom.contracts import Task
 from arcloom.discovery import load_entry_point
 from arcloom.loops import ToolLoop
@@ -61,7 +62,18 @@ def _run(resources) -> int:
     parser.add_argument("--reserve-output", type=int, help="Reserved output tokens, default 256.")
     parser.add_argument("--token-encoding", help="Optional tiktoken encoding. Defaults to UTF-8 byte accounting.")
     parser.add_argument("--context-artifacts", type=Path, help="Offload oversized tool results to this SQLite file.")
+    parser.add_argument("--timeout", type=float, help="Cooperative deadline in seconds (single run only).")
+    parser.add_argument("--allow-tool", action="append", help="Narrow the profile's tool set to these names.")
+    parser.add_argument("--deny-tool", action="append", help="Deny additional tools.")
     args = parser.parse_args()
+    if args.timeout is not None and args.session:
+        parser.error("Use the durable control API for session tasks")
+    if args.config and (args.allow_tool or args.deny_tool):
+        parser.error("Set permissions in the locked recipe")
+    try:
+        signal = RunControl(timeout=args.timeout)
+    except ValueError as error:
+        parser.error(str(error))
     if args.context_config is not None and args.context_limit is not None:
         parser.error("Choose either --context-config or --context-limit")
     if args.context_limit is None and any(
@@ -181,6 +193,13 @@ def _run(resources) -> int:
         except (ValueError, ImportError) as error:
             parser.error(str(error))
 
+    if args.allow_tool or args.deny_tool:
+        allowed = profile.access.allow
+        if args.allow_tool:
+            requested = set(args.allow_tool)
+            allowed = tuple(requested if allowed is None else requested.intersection(allowed))
+        denied = tuple(set(args.deny_tool or ()).union(profile.access.deny))
+        profile = replace(profile, access=ToolAccess(allow=allowed, deny=denied))
     trace = JsonlTrace(args.trace_dir)
     turn_info = {}
     if args.session:
@@ -205,11 +224,13 @@ def _run(resources) -> int:
         except (ValueError, ImportError) as error:
             parser.error(str(error))
         try:
-            result = harness.run(Task(f"{args.profile or (args.config.stem if args.config else args.domain)}-cli", args.request, instructions))
+            result = harness.run(Task(f"{args.profile or (args.config.stem if args.config else args.domain)}-cli", args.request, instructions), control=signal)
         except PermissionError as error:
             parser.error(str(error))
     if not args.session:
-        turn_info.update(tree_steps=result.tree_steps, tree_tool_calls=result.tree_tool_calls)
+        turn_info.update(tree_steps=result.tree_steps, tree_tool_calls=result.tree_tool_calls,
+                         known_tokens=result.tree_tokens, missing_usage=result.missing_usage,
+                         effects=result.effects, stop_reason=result.stop_reason)
     print(json.dumps({
         **turn_info,
         "profile": profile.name,

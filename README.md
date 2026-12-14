@@ -2,7 +2,7 @@
 
 用命令行选择场景、策略和插件，运行任务并定位轨迹。
 
-**Python 3.9+** · [版本 0.1.5](pyproject.toml) · [源码](src/) · [ArcLoom 内核](https://github.com/ArcLoomHQ/arcloom) · [Apache-2.0](LICENSE)
+**Python 3.9+** · [版本 0.1.6](pyproject.toml) · [源码](src/) · [ArcLoom 内核](https://github.com/ArcLoomHQ/arcloom) · [Apache-2.0](LICENSE)
 
 ## 安装
 
@@ -39,6 +39,10 @@ completed 1
 ```
 
 ## 使用说明
+
+### 单次运行控制
+
+`--timeout 10` 给单次任务传递 10 秒协作期限。可重复使用 `--allow-tool` 和 `--deny-tool` 收窄原 Profile 权限。使用 --config 时在配方的 access 字段设置权限。结果中的 known_tokens 仅计已知用量，missing_usage 计缺失的请求，effects 是已声明写入的回执，unknown 需由领域复核。持久会话的任务控制使用队列 API。
 
 `python -m arcloom_cli "Where is ORD-1001?" --timeout-once --retry` 运行离线查询。用 `--domain documents` 选择文档问答，或通过 `--profile` 和 `--plugin` 选择已安装的入口。`--model` 使用 `ARCLOOM_API_BASE` 和 `ARCLOOM_API_KEY` 连接兼容端点。`--skills-dir` 需要安装 arcloom-skills。安装下列测试包后，运行 `python examples/policy_demo.py` 比较两个检索提供者。
 
