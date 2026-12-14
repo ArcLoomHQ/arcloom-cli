@@ -95,10 +95,10 @@ def _run(resources) -> int:
                 or args.context_limit is not None or args.context_config is not None):
             parser.error("Put all component selections in --config")
         try:
-            from arcloom_config import assemble, read, read_lock
+            from arcloom_config import assemble, read_recipe, read_lock
 
             lock = read_lock(args.lock) if args.lock else None
-            app = resources.enter_context(assemble(read(args.config), expected=lock))
+            app = resources.enter_context(assemble(read_recipe(args.config), expected=lock))
             profile = app.profile
             instructions = ""
         except (ImportError, OSError, ValueError, TypeError) as error:

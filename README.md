@@ -2,7 +2,7 @@
 
 用命令行选择场景、策略和插件，运行任务并定位轨迹。
 
-**Python 3.9+** · [版本 0.1.7](pyproject.toml) · [源码](src/) · [ArcLoom 内核](https://github.com/ArcLoomHQ/arcloom) · [Apache-2.0](LICENSE)
+**Python 3.9+** · [版本 0.1.8](pyproject.toml) · [源码](src/) · [ArcLoom 内核](https://github.com/ArcLoomHQ/arcloom) · [Apache-2.0](LICENSE)
 
 ## 安装
 
@@ -77,6 +77,8 @@ python -m arcloom_cli "Can I return unopened items?" --domain documents --check 
 ### 锁定整套组件
 
 安装相邻的 `../arcloom-config` 和 `../arcloom-context`。用 `python -m arcloom_config ../arcloom-config/examples/shipping.json --save-lock shipping.lock.json` 创建锁，再运行 `python -m arcloom_cli "Where is ORD-1001?" --config ../arcloom-config/examples/shipping.json --lock shipping.lock.json`。锁不匹配时在运行前停止。`--config` 独占组件选择，仍可配合 trace-dir、会话和请求 ID。未启用会话时，steps 与 tool_calls 为当前运行，tree_steps 与 tree_tool_calls 为累计父子用量。会话的累计数据查 run_finished。
+
+`--config` 通过 `read_recipe` 读取场景覆盖和外部输入，与 `python -m arcloom_config` 使用相同的继承顺序。使用 `--lock` 时，部署前生成的文件指纹与本次输入不一致会在组装前失败。需要 `arcloom-config>=0.1.4`。
 
 ## 测试与验证
 

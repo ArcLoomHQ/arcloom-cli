@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "arcloom-cli"
-version = "0.1.7"
+version = "0.1.8"
 description = "Command line for composing ArcLoom profiles, tools and plugins."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -22,7 +22,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-config = ["arcloom-config>=0.1.2,<0.2"]
+config = ["arcloom-config>=0.1.4,<0.2"]
 sessions = ["arcloom-sessions>=0.1.1,<0.2"]
 context = ["arcloom-context[artifacts]>=0.1.3,<0.2"]
 test = ["arcloom-policy-context>=0.1,<0.2", "arcloom-policy-aliases>=0.1,<0.2"]

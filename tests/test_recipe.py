@@ -28,3 +28,29 @@ class RecipeTests(unittest.TestCase):
             with patch("sys.argv", args + ["--retry"]), redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit):
                     main()
+
+    def test_inherited_recipe_and_changed_file(self):
+        from arcloom_config import assemble, read_recipe
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "base.json").write_text(json.dumps(dict(schema=1, revision="v1", profile="shipping")))
+            path = root / "case.json"
+            path.write_text(json.dumps(dict(extends="base.json", revision="v2", inputs={"data": "data.txt"})))
+            data = root / "data.txt"
+            data.write_text("one")
+            lock = root / "lock.json"
+            args = ["cli", "Where is ORD-1001?", "--config", str(path), "--lock", str(lock),
+                    "--trace-dir", folder]
+            with patch("arcloom_config.load_entry_point", return_value=SHIPPING_PROFILE) as factory:
+                with assemble(read_recipe(path)) as app:
+                    lock.write_text(json.dumps(app.lock))
+                output = io.StringIO()
+                with patch("sys.argv", args), redirect_stdout(output):
+                    self.assertEqual(main(), 0)
+                self.assertIn("/v2/", json.loads(output.getvalue())["profile"])
+                data.write_text("two")
+                factory.reset_mock()
+                with patch("sys.argv", args), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    main()
+                factory.assert_not_called()
