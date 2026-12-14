@@ -4,27 +4,27 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "arcloom-cli"
-version = "0.1.6"
+version = "0.1.7"
 description = "Command line for composing ArcLoom profiles, tools and plugins."
 readme = "README.md"
 requires-python = ">=3.9"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 dependencies = [
-    "arcloom>=0.1.7,<0.2",
+    "arcloom>=0.1.8,<0.2",
     "arcloom-shipping>=0.1.1,<0.2",
     "arcloom-documents>=0.1,<0.2",
     "arcloom-single-tool>=0.1,<0.2",
-    "arcloom-chat-completions>=0.1.2,<0.2",
+    "arcloom-chat-completions>=0.1.5,<0.2",
     "arcloom-retry>=0.1,<0.2",
     "arcloom-json-state>=0.1,<0.2",
     "arcloom-jsonl>=0.1,<0.2",
 ]
 
 [project.optional-dependencies]
-config = ["arcloom-config>=0.1,<0.2"]
+config = ["arcloom-config>=0.1.2,<0.2"]
 sessions = ["arcloom-sessions>=0.1.1,<0.2"]
-context = ["arcloom-context[artifacts]>=0.1.1,<0.2"]
+context = ["arcloom-context[artifacts]>=0.1.3,<0.2"]
 test = ["arcloom-policy-context>=0.1,<0.2", "arcloom-policy-aliases>=0.1,<0.2"]
 
 [project.scripts]
@@ -35,3 +35,6 @@ policy-demo = "arcloom_cli.policy:make_profile"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.uv]
+cache-keys = [{ file = "pyproject.toml" }, { file = "README.md" }, { file = "LICENSE" }, { file = "src/**/*.py" }, { file = "src/**/*.html" }, { file = "src/**/*.md" }]
